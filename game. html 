@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Orbit Minds</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{font-family:ui-rounded,"Nunito","Trebuchet MS",system-ui,sans-serif;color:#222b45;background:#0d1030}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#scene{touch-action:none}
+#fx{pointer-events:none;z-index:8}
+button{font:inherit;cursor:pointer;touch-action:manipulation;border:0;color:inherit}
+.chip{background:#fffaf0;border-radius:40px;box-shadow:0 4px 12px rgba(0,0,0,.22);font-weight:800}
+#pts{position:fixed;z-index:3;left:10px;top:calc(10px + env(safe-area-inset-top));padding:9px 16px;color:#4338ca}
+#side{position:fixed;z-index:3;right:10px;top:calc(10px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:8px}
+#side>*{width:44px;height:44px;border-radius:50%;font-size:20px;display:flex;align-items:center;justify-content:center;text-decoration:none;color:#222b45}
+#card{position:fixed;z-index:4;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));max-width:520px;margin:auto;background:rgba(255,250,240,.96);border-radius:34px;padding:12px 12px 10px;box-shadow:0 8px 30px rgba(0,0,0,.3);max-height:60%;overflow:auto}
+#head{display:flex;justify-content:space-between;font-size:13px;font-weight:800;color:#4338ca;padding:0 8px 6px}
+#q{font-size:16.5px;font-weight:800;line-height:1.35;text-align:center;margin-bottom:8px}
+#opts{display:flex;justify-content:center;gap:10px}
+.orb{flex:1;max-width:112px;aspect-ratio:1;border-radius:50%;color:#fff;font-weight:800;font-size:15px;line-height:1.15;padding:8px;overflow-wrap:anywhere;
+ box-shadow:inset -8px -12px 18px rgba(0,0,0,.28),inset 8px 8px 14px rgba(255,255,255,.35),0 6px 10px rgba(0,0,0,.2)}
+.orb small{display:block;font-size:11px;opacity:.85}
+.orb.no{opacity:.3;pointer-events:none}
+#msg{text-align:center;font-size:13.5px;font-weight:700;margin-top:8px;min-height:18px}
+.pill{display:block;margin:8px auto 0;padding:10px 20px;background:#4338ca;color:#fff}
+#worlds{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:8px 0}
+#worlds button{width:92px;height:92px;border-radius:50%;font-size:12px;font-weight:800;padding:6px;box-shadow:inset -6px -10px 16px rgba(0,0,0,.25),inset 6px 6px 12px rgba(255,255,255,.4)}
+#worlds b{display:block;font-size:26px}
+#party{position:fixed;inset:0;z-index:7;display:none;align-items:center;justify-content:center;background:rgba(30,10,50,.55);padding:24px}
+#party div{background:#fff0f6;border-radius:40px;padding:26px 20px;text-align:center;max-width:340px;box-shadow:0 0 50px #ff8fab}
+#party h2{color:#d6336c;font-size:28px;margin:6px 0}
+#party p{line-height:1.45;font-weight:700}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Planets joined by ladders. Drag to turn, pinch to zoom."></canvas>
+<div class="chip" id="pts">0 pts</div>
+<div id="side">
+ <a class="chip" href="index.html" aria-label="Back to website">←</a>
+ <button class="chip" id="snd" aria-label="Sound">🔊</button>
+ <button class="chip" id="in" aria-label="Zoom in">＋</button>
+ <button class="chip" id="out" aria-label="Zoom out">－</button>
+ <button class="chip" id="view" aria-label="Change view">👁</button>
+ <button class="chip" id="map" aria-label="Choose a world">🌍</button>
+</div>
+<main id="card" aria-live="polite"></main>
+<div id="party"><div><p style="font-size:40px">🎉💖🥳</p><h2>Happy New Year!</h2><p>You cracked a really tricky one. 🧠✨<br>With love: may 2027 bring you joy, good health, wisdom and many wins. 💝🌸<br>— Kaweesa Ismail</p><button class="chip pill" id="close">Keep exploring 🚀</button></div></div>
+<canvas id="fx"></canvas>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id),card=$('card'),cv=$('scene'),g=cv.getContext('2d'),fc=$('fx'),f=fc.getContext('2d');
+let W,H;
+function size(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;for(const c of[cv,fc]){c.width=W*d;c.height=H*d;c.getContext('2d').setTransform(d,0,0,d,0,0)}}
+addEventListener('resize',size);size();
+const rnd=n=>Math.random()*n|0,range=(a,b)=>a+rnd(b-a+1),pick=a=>a[rnd(a.length)];
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+
+/* ---------- worlds: name, icon, sky top, sky bottom, planet, feature, colours, stars, ring ---------- */
+const WORLDS=[
+["Stone Age","🪨","#7ec8e3","#ffe0b5","#a8895f","rock",["#8d8d8d","#6f6257","#a9a29a"]],
+["River Valley","🏞️","#9be0ff","#e8ffd9","#5aa85a","tree",["#2f7d4f","#3f9a5a","#246b45"]],
+["The Ocean","🌊","#5bb8ff","#cdeeff","#1f7fc4","sail",["#ffffff","#ffd166","#ff8a65"]],
+["Under the Sea","🐠","#04395e","#0a8a9a","#d9b26f","coral",["#ff6b8b","#ff9f43","#b56cff"]],
+["Ancient Desert","🏜️","#ffb36b","#ffe8b0","#e3b265","pyramid",["#c98b3b","#e9c46a","#b5763a"]],
+["Kingdoms","🏰","#a9b8ff","#ffd9ec","#79b56a","tower",["#d9cbee","#c3b1e1","#efe6ff"]],
+["Modern City","🏙️","#6c8ebf","#f4c7a1","#8e96a8","building",["#3d5a80","#ee6c4d","#98c1d9"]],
+["Computer World","💻","#062b2b","#14655a","#1d8a6e","chip",["#7dffb3","#4cc9f0","#c8ff4d"],1],
+["Red Planet","🔴","#2b0f1f","#a4443a","#c1502e","rock",["#8c2f1b","#e07a5f","#6d2415"],1],
+["Ringed Giant","🪐","#120e36","#3b2d6b","#d8a85b","crystal",["#ffe8a3","#f4a261","#fff3d6"],1,1],
+["The Future","🛸","#05041a","#2a1a5e","#6b5bd2","crystal",["#4cf0ff","#ff5fd2","#b8ff6a"],1,1]];
+
+/* ---------- questions ---------- */
+/* fixed bank: question|right|wrong|wrong ; a leading ! marks a really tricky one */
+const BANK=`What has keys but can't open locks?|A piano|A map|A clock
+What has a neck but no head?|A bottle|A snake|A river
+What gets wetter the more it dries?|A towel|The sun|Sand
+What can you catch but not throw?|A cold|A ball|A fish
+What has hands but cannot clap?|A clock|A glove|A statue
+What has one eye but cannot see?|A needle|A storm lamp|A potato chip
+What goes up but never comes down?|Your age|Smoke signals|A kite
+What has many teeth but never bites?|A comb|A shark|A dog
+The more you take, the more you leave behind. What?|Footsteps|Photos|Coins
+What has to be broken before you can use it?|An egg|A phone|A chair
+What belongs to you but others use more?|Your name|Your shoes|Your money
+!What can fill a room but takes no space?|Light|Water|Furniture
+!I speak without a mouth and answer when called. I am?|An echo|A radio|A parrot
+!What disappears the moment you say its name?|Silence|A secret|Darkness
+!A rooster lays an egg on a roof peak. Which way does it roll?|No egg at all|Left|Right
+!Two fathers and two sons catch one fish each. Only 3 fish. Why?|3 people|One fish escaped|They shared
+!How many times can you take 5 from 25?|Once|5 times|4 times
+!What weighs more: 1 kg of iron or 1 kg of cotton?|Same|Iron|Cotton
+!A plane crashes on a border. Where do you bury survivors?|Nowhere|Home country|Crash site
+!How many animals of each kind did Moses take on the ark?|None (Noah)|Two|Seven
+!A bat and ball cost 110. The bat costs 100 more. The ball?|5|10|15
+!Lilies double daily and fill a lake on day 30. Half full on?|Day 29|Day 15|Day 20
+!A brick weighs 1 kg plus half a brick. The brick weighs?|2 kg|1.5 kg|3 kg
+!You overtake the person in last place. Your place?|Impossible|Last|Second last
+!A boy has 3 sisters. Each sister has 1 brother. Total children?|4|6|7
+What does CPU stand for?|Central Processing Unit|Computer Power Unit|Central Print Utility
+What does RAM mainly do?|Holds work in use|Keeps files forever|Cools the computer
+Which is a strong password?|T7#river!Moon9|password123|12345678
+A message asks for your PIN to claim a prize. It is…|A scam|A gift|An update
+What does "www" stand for?|World Wide Web|World Web Window|Wide World Wire
+Which one is an operating system?|Linux|Google Search|Wi-Fi
+Which is a programming language?|Python|Router|Pixel
+What does HTML mainly do?|Structures web pages|Charges batteries|Blocks viruses
+Which key combination usually copies?|Ctrl + C|Ctrl + V|Ctrl + Z
+What does a firewall do?|Filters traffic|Cools the chip|Prints pages
+!The padlock in a browser means the connection is…|Encrypted|Always honest|Virus free
+What is phishing?|Tricking for secrets|Speeding up Wi-Fi|Saving backups
+How many bits are in one byte?|8|4|16
+What is two-factor login?|A second proof|Two passwords alike|Two users
+Which planet is called the Red Planet?|Mars|Venus|Jupiter
+Which is the largest ocean?|Pacific|Atlantic|Indian
+What gas do plants take in?|Carbon dioxide|Oxygen|Helium
+Which is the longest river in Africa?|Nile|Congo|Niger
+What is the largest animal on Earth?|Blue whale|Elephant|Giraffe
+Which planet has the most famous rings?|Saturn|Mercury|Mars
+Where is Lake Victoria?|East Africa|West Africa|South Asia
+!A group of fish swimming together is a…|School|Herd|Pack
+How many continents are there, in the usual count?|7|5|9
+"A rolling stone gathers no…"|Moss|Dust|Speed
+"Actions speak louder than…"|Words|Drums|Thunder`.split('\n').map(l=>{const t=l[0]==='!',p=(t?l.slice(1):l).split('|');return{q:p[0],a:p[1],w:[p[2],p[3]],t}});
+
+/* endless number teasers, harder as you travel. Each returns [question, answer, wrong, wrong, tricky] */
+function near(a,steps,u=''){const s=new Set();while(s.size<2){const v=a+pick(steps)*pick([1,-1]);if(v>0&&v!==a)s.add(v)}return[a+u,...[...s].map(v=>v+u)]}
+const GEN=[
+L=>{const a=range(6,12+L),b=range(3,9),c=range(2,9);const[r,...w]=near(a+b*c,[c,b,2,10]);return[`${a} + ${b} × ${c} = ?`,r,...w]},
+L=>{const p=pick([10,20,25,50,75]),n=range(2,10+L)*20,[r,...w]=near(n*p/100,[5,10,2]);return[`What is ${p}% of ${n}?`,r,...w]},
+L=>{const d=range(3,8+L),s=range(2,20),t=[0,1,2,3,4].map(i=>s+d*i),[r,...w]=near(s+d*5,[1,d,2]);return[`Next number: ${t.join(', ')}, …`,r,...w]},
+L=>{const s=range(2,6),m=pick([2,3]),t=[0,1,2,3].map(i=>s*m**i),[r,...w]=near(s*m**4,[s,m*s,2*m]);return[`Next number: ${t.join(', ')}, …`,r,...w]},
+L=>{const k=range(0,3+L),n=range(1,6),t=[0,1,2,3].map(i=>(n+i)**2+k),[r,...w]=near((n+4)**2+k,[1,2,n+4]);return[`Spot the pattern: ${t.join(', ')}, …`,r,...w,true]},
+L=>{const c=range(2,9)*5,d=range(3,12)*10,[r,...w]=near(c,[5,10,c]);return[`A book and pen cost ${2*c+d}. The book costs ${d} more than the pen. The pen?`,r,...w,true]},
+L=>{const v=range(4,12)*10,h=range(2,5),[r,...w]=near(v*h,[10,v,20]);return[`A bus goes ${v} km/h for ${h} hours. Distance?`,r,...w].map((x,i)=>i&&typeof x==='string'?x+' km':x)},
+L=>{const n=range(9,31+L*3),b=n.toString(2),[r,...w]=near(n,[1,2,4]);return[`Computer code: binary ${b} is which number?`,r,...w,n>20]},
+L=>{const h=range(1,12),a=range(14,60),x=(h+a-1)%12+1,o=shuffle([1,2,3,11,10]).slice(0,2).map(d=>(x+d-1)%12+1+" o'clock");return[`It is ${h} o'clock. What will a 12-hour clock show after ${a} hours?`,x+" o'clock",...o,true]},
+L=>{const n=pick([20,50,100,200]),m=range(3,9),[r,...w]=near(m,[1,2,m]);return[`${m} machines make ${m} cups in ${m} minutes. Minutes for ${n} machines to make ${n} cups?`,r,...w.map(v=>v===String(m)?String(n):v),true]},
+L=>{const k=range(2,5),y=range(5,12),[r,...w]=near(y*(k-1),[1,2,y]);return[`Amina is ${y}. Her aunt is ${k} times her age. How many years older is the aunt?`,r,...w]},
+L=>{const x=range(3,12),m=range(2,6),c=range(3,20),[r,...w]=near(x,[1,2,3]);return[`I think of a number, multiply by ${m}, add ${c}, and get ${x*m+c}. My number?`,r,...w]},
+L=>{const p=range(2,9)*100,d=pick([10,20,25,50]),[r,...w]=near(p-p*d/100,[10,50,d]);return[`A shirt costs ${p}. It is ${d}% off. New price?`,r,...w]},
+L=>{const n=range(4,7+Math.min(L,5)),[r,...w]=near(n*(n-1)/2,[1,n,2]);return[`${n} friends each shake hands once with every other. How many handshakes?`,r,...w,true]}];
+
+/* ---------- state ---------- */
+let S={score:0,n:0,streak:0,used:[]};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem('orbit-minds')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('orbit-minds',JSON.stringify(S))}catch(e){}};
+let cur,busy=false,sinceBank=0;
+const worldAt=i=>WORLDS[(i/4|0)%WORLDS.length];
+function nextQuestion(){
+ const L=Math.min(12,S.n/5|0);
+ if(Math.random()<.5){let free=BANK.map((_,i)=>i).filter(i=>!S.used.includes(i));
+  if(!free.length){S.used=[];free=BANK.map((_,i)=>i)}
+  const i=pick(free),b=BANK[i];return{q:b.q,a:b.a,w:b.w,t:b.t,id:i}}
+ const[q,a,w1,w2,t]=pick(GEN)(L);return{q,a:String(a),w:[String(w1),String(w2)],t:!!t}}
+
+/* ---------- sound ---------- */
+let ac,sound=true;
+function tone(n,t=0,d=.25){if(!sound)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),a=ac.createGain(),s=ac.currentTime+t;
+ o.type='triangle';o.frequency.value=n;a.gain.setValueAtTime(.12,s);a.gain.exponentialRampToValueAtTime(.001,s+d);o.connect(a).connect(ac.destination);o.start(s);o.stop(s+d)}catch(e){}}
+const chime=()=>[523,659,784,1047].forEach((n,i)=>tone(n,i*.09,.35));
+
+/* ---------- 3D scene ---------- */
+const OC=['#e5484d','#2f80ed','#d68910'];
+const R=1.5;
+let yaw=0,pitch=.42,zoom=1,view=0,t0=0;
+const planetPos=i=>[Math.sin(i*1.3)*2.2,Math.sin(i*.7)*.8,i*7.5];
+const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+const mix=(a,b,k)=>add(a,add(b,a,-1),k);
+let cam=planetPos(S.n),floor=400,F=1;
+function proj(p){const x=p[0]-cam[0],y=p[1]-cam[1],z=p[2]-cam[2];
+ const x1=x*Math.cos(yaw)-z*Math.sin(yaw),z1=x*Math.sin(yaw)+z*Math.cos(yaw);
+ const y1=y*Math.cos(pitch)+z1*Math.sin(pitch),z2=z1*Math.cos(pitch)-y*Math.sin(pitch);
+ const d=13+z2;if(d<1.5)return null;const s=F/d;return{x:W/2+x1*s,y:floor*.6-y1*s,s,d}}
+const moonPos=(i,k)=>add(planetPos(i),[(k-1)*3,1.1,3.6]);
+function tint(h,k){const n=parseInt(h.slice(1),16),m=v=>Math.round(k>0?v+(255-v)*k:v*(1+k));return`rgb(${m(n>>16)},${m(n>>8&255)},${m(n&255)})`}
+function disc(x,y,r,col){if(r<=0)return;const gr=g.createRadialGradient(x-r*.35,y-r*.4,r*.05,x,y,r);gr.addColorStop(0,tint(col,.5));gr.addColorStop(.55,col);gr.addColorStop(1,tint(col,-.4));g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function line(a,b,w,col){g.strokeStyle=col;g.lineWidth=w;g.lineCap='round';g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}
+function poly(pts,col){g.fillStyle=col;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fill()}
+function ladderPath(a,b,u){const p=mix(a,b,u);p[1]+=Math.sin(u*Math.PI)*.7;return p}
+function ladder(a,b,col,broken){
+ const side=[.28,0,0];let prev;
+ for(let n=0;n<=12;n++){const u=n/12;if(broken&&u>.4&&u<.75){prev=null;continue}
+  const c=ladderPath(a,b,u),l=proj(add(c,side,-1)),r=proj(add(c,side));if(!l||!r){prev=null;continue}
+  line(l,r,Math.max(1.5,l.s*.08),'#c99255');
+  if(prev){line(prev[0],l,Math.max(1.5,l.s*.07),col);line(prev[1],r,Math.max(1.5,r.s*.07),col)}prev=[l,r]}}
+/* evenly spread points on a sphere */
+const SPOTS=Array.from({length:42},(_,k)=>{const y=1-(k+.5)/21,r=Math.sqrt(1-y*y),a=k*2.39996;return[Math.cos(a)*r,y,Math.sin(a)*r]}).filter(n=>n[1]<.93&&n[1]>-.6);
+function feature(type,c,n,col){
+ const h=['building','tower','tree','sail'].includes(type)?.6:.38,a=proj(add(c,n,R*.98)),b=proj(add(c,n,R+h));if(!a||!b)return;
+ const s=a.s,x=a.x,y=a.y,dx=b.x-x,dy=b.y-y,len=Math.hypot(dx,dy)||1,px=-dy/len,py=dx/len;
+ const at=(u,v)=>[x+dx*u+px*v*s,y+dy*u+py*v*s];
+ if(type==='rock')disc(x+dx*.25,y+dy*.25,s*.2,col);
+ else if(type==='tree'){line(a,b,s*.09,'#7a4b2a');for(const[u,w]of[[.35,.3],[.65,.23]])poly([at(u,-w),at(u+.5,0),at(u,w)],col)}
+ else if(type==='pyramid'){poly([at(0,-.32),at(1,0),at(0,0)],tint(col,.25));poly([at(0,0),at(1,0),at(0,.32)],tint(col,-.2))}
+ else if(type==='sail'){line(a,b,s*.05,'#6b4226');poly([at(.25,0),at(.95,0),at(.3,.36)],col);poly([at(.02,-.22),at(.18,-.14),at(.18,.14),at(.02,.22)],'#8d5a34')}
+ else if(type==='coral'){for(const v of[-.2,0,.2]){const e=at(v?.75:1,v);line(a,{x:e[0],y:e[1]},s*.09,col);disc(e[0],e[1],s*.08,col)}}
+ else if(type==='tower'){poly([at(0,-.15),at(.72,-.15),at(.72,.15),at(0,.15)],col);poly([at(.72,-.22),at(1.15,0),at(.72,.22)],'#e85d75')}
+ else if(type==='building'){poly([at(0,-.17),at(1,-.17),at(1,.17),at(0,.17)],col);for(const u of[.25,.5,.75])for(const v of[-.07,.07]){const q=at(u,v);g.fillStyle='#fff3b0';g.fillRect(q[0]-s*.03,q[1]-s*.03,s*.06,s*.06)}}
+ else if(type==='chip'){poly([at(0,-.2),at(.6,-.2),at(.6,.2),at(0,.2)],'#10303a');const q=at(.8,0);line(a,b,s*.03,col);disc(q[0],q[1],s*.08,col)}
+ else poly([at(0,0),at(.45,-.17),at(1.1,0),at(.45,.17)],col)}
+function ring(c,front){g.lineCap='round';let prev=null;for(let k=0;k<=60;k++){const a=k/60*6.283,p=proj([c[0]+Math.cos(a)*R*1.55,c[1]+Math.cos(a)*.25,c[2]+Math.sin(a)*R*1.55]),m=proj(c);
+  if(p&&m&&prev&&(p.d<m.d)===front)line(prev,p,p.s*.13,'rgba(255,226,160,.85)');prev=p}}
+function planet(i){
+ const w=worldAt(i),c=planetPos(i),m=proj(c);if(!m||m.d>60)return;
+ const back=[],front=[];SPOTS.forEach((n,k)=>{const p=proj(add(c,n,R));if(p)(p.d>m.d?back:front).push([p.d,n,w[6][(k+i)%w[6].length]])});
+ const by=(a,b)=>b[0]-a[0];back.sort(by).forEach(v=>feature(w[5],c,v[1],v[2]));
+ if(w[8])ring(c,false);disc(m.x,m.y,R*m.s,w[4]);
+ front.sort(by).forEach(v=>feature(w[5],c,v[1],v[2]));if(w[8])ring(c,true)}
+const top_=i=>add(planetPos(i),[0,R+.1,0]);
+let walker={p:top_(S.n),path:null,u:0,done:null},broken=-1;
+function drawWalker(t){const p=proj(walker.p);if(!p)return;const s=p.s,x=p.x,y=p.y,step=walker.path?Math.sin(t/80)*s*.12:0,b=Math.sin(t/300)*s*.03;
+ line({x:x-s*.1,y:y-s*.28},{x:x-s*.13+step,y},s*.13,'#27345c');line({x:x+s*.1,y:y-s*.28},{x:x+s*.13-step,y},s*.13,'#27345c');
+ disc(x,y-s*.5+b,s*.3,'#e4572e');line({x:x-s*.24,y:y-s*.55+b},{x:x-s*.4,y:y-s*.34-step},s*.1,'#e4572e');line({x:x+s*.24,y:y-s*.55+b},{x:x+s*.4,y:y-s*.34+step},s*.1,'#e4572e');
+ disc(x,y-s*.94+b,s*.22,'#a8704a');g.fillStyle='#fff';for(const d of[-.08,.08]){g.beginPath();g.arc(x+s*d,y-s*.96+b,s*.045,0,7);g.fill()}
+ g.fillStyle='#14142b';for(const d of[-.08,.08]){g.beginPath();g.arc(x+s*d,y-s*.955+b,s*.023,0,7);g.fill()}
+ disc(x,y-s*1.14+b,s*.14,'#ffd166')}
+const stars=Array.from({length:80},()=>[Math.random(),Math.random(),Math.random()*1.8+.4]);
+let moonHits=[],petals=[],last=0;
+function draw(t){
+ const dt=Math.min(50,t-last);last=t;
+ floor=Math.max(260,H-card.offsetHeight-8);F=Math.min(W*1.42,floor*1.7)*zoom;
+ cam=mix(cam,add(planetPos(S.n),[0,.7,1.6]),.05);
+ if(walker.path){walker.u=Math.min(1,walker.u+dt/1100);walker.p=ladderPath(walker.path[0],walker.path[1],walker.u);
+  if(walker.u===1){walker.path=null;const d=walker.done;walker.done=null;d&&d()}}
+ const w=worldAt(S.n),sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,w[2]);sky.addColorStop(.7,w[3]);g.fillStyle=sky;g.fillRect(0,0,W,H);
+ if(w[7]){g.fillStyle='#fff';for(const[a,b,r]of stars){g.globalAlpha=.4+.6*Math.abs(Math.sin(t/900+a*20));g.fillRect(((a*W-yaw*90)%W+W)%W,b*H,r,r)}g.globalAlpha=1}
+ else{g.fillStyle='rgba(255,255,255,.55)';for(let k=0;k<6;k++){const x=((k*137+t/100-yaw*120)%(W+160)+W+160)%(W+160)-80,y=60+k*71%(floor*.7);
+  if(w[0]==='Under the Sea'){g.beginPath();g.arc(x,(floor-t/30-k*90)%floor+floor*(t/30+k*90>floor?1:0),4+k,0,7);g.fill()}
+  else for(const[a,b,r]of[[0,0,20],[20,-6,24],[42,2,17]]){g.beginPath();g.arc(x+a,y+b,r,0,7);g.fill()}}}
+ /* far things first */
+ const items=[];
+ for(let i=Math.max(0,S.n-2);i<=S.n+4;i++){const m=proj(planetPos(i));if(m)items.push([m.d,()=>planet(i)]);
+  if(i!==S.n){const mid=proj(mix(planetPos(i),planetPos(i+1),.5));if(mid)items.push([mid.d+.5,()=>ladder(top_(i),top_(i+1),'#4361ee')])}}
+ moonHits=[];
+ if(cur)for(let k=0;k<3;k++){const mp=moonPos(S.n,k),p=proj(mp);if(!p)continue;
+  items.push([p.d,()=>{ladder(top_(S.n),mp,OC[k],broken===k);const r=p.s*.55;disc(p.x,p.y,r,OC[k]);g.fillStyle='#fff';g.font=`800 ${r}px ui-rounded,sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText('ABC'[k],p.x,p.y);moonHits.push([p.x,p.y,Math.max(r,24),k])}])}
+ items.sort((a,b)=>b[0]-a[0]).forEach(v=>v[1]());drawWalker(t);
+ f.clearRect(0,0,W,H);
+ for(const p of petals){p.y+=p.v*dt/16;p.a+=p.s;p.x+=Math.sin(p.a)*.7;f.save();f.translate(p.x,p.y);
+  if(p.e){f.font=p.r*2.4+'px sans-serif';f.fillText(p.e,0,0)}else{f.rotate(p.a);f.fillStyle=p.c;for(let k=0;k<5;k++){f.rotate(1.2566);f.beginPath();f.ellipse(p.r*.6,0,p.r*.6,p.r*.42,0,0,7);f.fill()}f.fillStyle='#ffb703';f.beginPath();f.arc(0,0,p.r*.34,0,7);f.fill()}f.restore()}
+ petals=petals.filter(p=>p.y<H+40);
+ requestAnimationFrame(draw)}
+function bloom(n,emo){for(let i=0;i<n;i++)petals.push({x:Math.random()*W,y:-30-Math.random()*H*.6,r:6+Math.random()*7,v:1.6+Math.random()*2.4,a:Math.random()*6,s:(Math.random()-.5)*.06,c:pick(['#ff8fab','#ffd166','#c8a2ff','#ff9f68','#fff1f6','#7bdff2']),e:emo?pick(['❤️','💖','💝','🥳','🎉','😍','🌸','✨']):0})}
+
+/* ---------- panel ---------- */
+function el(tag,id,text){const e=document.createElement(tag);if(id)e.id=id;if(text!=null)e.textContent=text;return e}
+const hud=()=>{$('pts').textContent=S.score+' pts'+(S.streak>1?' · 🔥'+S.streak:'')};
+function ask(fresh=true){
+ if(fresh||!cur){cur=nextQuestion();cur.opts=shuffle([cur.a,...cur.w]);cur.tries=0;cur.hint=false}
+ busy=false;broken=-1;hud();const w=worldAt(S.n);card.innerHTML='';card.scrollTop=0;
+ const head=el('div','head');head.append(el('span',null,w[1]+' '+w[0]+' · Planet '+(S.n+1)),el('span',null,cur.t?'⚡ Tricky':''));
+ const opts=el('div','opts');
+ cur.opts.forEach((o,k)=>{const b=el('button',null);b.className='orb';b.style.background=OC[k];b.append(el('small',null,'ABC'[k]),document.createTextNode(o));
+  if(o.length>12)b.style.fontSize='12.5px';b.onclick=()=>answer(k);opts.append(b)});
+ const msg=el('div','msg','Drag to turn the world · pinch to zoom');
+ const hint=el('button',null,'💡 Remove one wrong (−20)');hint.className='chip pill';hint.style.cssText='background:#ece9ff;color:#4338ca';
+ hint.onclick=()=>{if(busy||cur.hint)return;const k=cur.opts.findIndex((o,i)=>o!==cur.a&&!opts.children[i].classList.contains('no'));
+  if(k<0)return;cur.hint=true;S.score=Math.max(0,S.score-20);opts.children[k].classList.add('no');hint.remove();hud();save()};
+ card.append(head,el('div','q',cur.q),opts,msg,hint)}
+function answer(k){
+ const opts=$('opts');if(busy||!opts||opts.children[k].classList.contains('no'))return;busy=true;
+ const right=cur.opts[k]===cur.a,msg=$('msg'),from=top_(S.n),to=moonPos(S.n,k);
+ if(right){msg.textContent='🌺 Correct! Climbing…';tone(660);walker={path:[from,add(to,[0,.55,0])],u:0,p:from,done:()=>{
+   const pts=(cur.t?200:100)-cur.tries*40+Math.min(S.streak,10)*10;S.score+=Math.max(20,pts);S.streak++;if(cur.id!=null)S.used.push(cur.id);
+   const tricky=cur.t&&!cur.tries;chime();bloom(30);if(tricky){$('party').style.display='flex';bloom(45,true);setTimeout(chime,450)}
+   S.n++;cur=null;save();walker={p:walker.p,path:[walker.p,top_(S.n)],u:0,done:()=>ask(true)}}}}
+ else{tone(160,0,.35);broken=k;cur.tries++;S.streak=0;opts.children[k].classList.add('no');msg.textContent='That ladder broke! Think again. 💪';hud();save();
+  setTimeout(()=>{broken=-1;busy=false},700)}}
+function worldMap(){
+ if(walker.path)return;busy=true;card.innerHTML='';card.scrollTop=0;card.append(el('div','q','Choose a world to travel to'));
+ const list=el('div','worlds');WORLDS.forEach((w,i)=>{const b=el('button');b.style.background=w[4];b.style.color='#fff';b.style.textShadow='0 1px 3px #000';b.append(el('b',null,w[1]),document.createTextNode(w[0]));
+  b.onclick=()=>{S.n=i*4;cur=null;cam=planetPos(S.n);walker={p:top_(S.n),path:null};save();ask(true)};list.append(b)});
+ const back=el('button',null,'Back to my question');back.className='chip pill';back.onclick=()=>ask(false);card.append(list,back)}
+
+/* ---------- controls ---------- */
+const pts=new Map();let moved=0,pinch=0;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+cv.onpointerdown=e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);try{cv.setPointerCapture(e.pointerId)}catch(_){}if(pts.size===1)moved=0;pinch=0};
+cv.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];pts.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
+ if(pts.size===1){yaw+=dx*.008;pitch=clamp(pitch+dy*.006,-.2,1.3)}else{const[a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)zoom=clamp(zoom*d/pinch,.45,2.4);pinch=d;moved+=20}};
+cv.onpointerup=e=>{pts.delete(e.pointerId);pinch=0;if(moved<10){const hit=moonHits.find(([x,y,r])=>Math.hypot(e.clientX-x,e.clientY-y)<r);if(hit)answer(hit[3])}};
+cv.onpointercancel=e=>{pts.delete(e.pointerId);pinch=0};
+cv.onwheel=e=>{zoom=clamp(zoom*(e.deltaY<0?1.1:.9),.45,2.4)};
+$('in').onclick=()=>zoom=clamp(zoom*1.2,.45,2.4);$('out').onclick=()=>zoom=clamp(zoom/1.2,.45,2.4);
+$('view').onclick=()=>{view=(view+1)%3;[yaw,pitch,zoom]=[[0,.42,1],[0,1.15,.85],[.7,.25,1.1]][view]};
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'🔊':'🔇'};
+$('map').onclick=worldMap;
+$('close').onclick=()=>$('party').style.display='none';
+
+ask(true);requestAnimationFrame(draw);
+</script>
+</body>
+</html>
